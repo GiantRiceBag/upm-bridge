@@ -366,7 +366,12 @@ namespace UpmBridge.Editor
             subscription.AddToClassList("bridge-row-subscription");
             heading.Add(subscription);
             row.Add(heading);
-            row.Add(StyledLabel("", "bridge-row-meta"));
+
+            var metadata = Element("bridge-row-metadata");
+            metadata.pickingMode = PickingMode.Ignore;
+            metadata.Add(StyledLabel("", "bridge-row-meta"));
+            metadata.Add(StyledLabel("", "bridge-row-update"));
+            row.Add(metadata);
             return row;
         }
 
@@ -374,15 +379,15 @@ namespace UpmBridge.Editor
         {
             string name = _visibleNames[index];
             row.Q<Label>(className: "bridge-row-name").text = GetDisplayName(name);
-            bool hasUpdate = HasUpdate(name);
-            var state = new List<string>();
+            string metadata = name;
             if (_installed.TryGetValue(name, out InstalledPackage installed))
-                state.Add(installed.IsEmbedded ? $"已嵌入 {installed.Version}" : $"已安装 {installed.Version}");
-            if (hasUpdate)
-                state.Add($"可更新至 {catalog[name].Latest}");
+                metadata = installed.IsEmbedded ? $"已嵌入 {installed.Version}" : $"已安装 {installed.Version}";
+            row.Q<Label>(className: "bridge-row-meta").text = metadata;
 
-            row.Q<Label>(className: "bridge-row-meta").text = state.Count > 0 ? string.Join(" · ", state) : name;
-            row.EnableInClassList("bridge-row-update", hasUpdate);
+            Label update = row.Q<Label>(className: "bridge-row-update");
+            bool hasUpdate = HasUpdate(name);
+            update.text = hasUpdate ? $"· 可更新至 {catalog[name].Latest}" : "";
+            update.style.display = hasUpdate ? DisplayStyle.Flex : DisplayStyle.None;
             row.EnableInClassList("bridge-row-subscribed", IsSubscribed(name));
             row.tooltip = name;
         }

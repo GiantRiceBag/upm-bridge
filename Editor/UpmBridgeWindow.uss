@@ -14,6 +14,7 @@
     --bridge-secondary: #b5bdc9;
     --bridge-accent: #a5c8ff;
     --bridge-selection: #263e5c;
+    --bridge-update-text: #ffd166;
     --bridge-subscription-text: #a7f0ce;
     --bridge-subscription-bg: #153d33;
     --bridge-subscription-accent: #68d3a5;
@@ -31,6 +32,7 @@
     --bridge-secondary: #4d5969;
     --bridge-accent: #184c97;
     --bridge-selection: #cddff9;
+    --bridge-update-text: #805200;
     --bridge-subscription-text: #14523c;
     --bridge-subscription-bg: #d9f1e3;
     --bridge-subscription-accent: #1c835b;
@@ -223,12 +225,16 @@
     border-left-color: var(--bridge-accent);
 }
 
-.bridge-row-heading {
+.bridge-row-heading, .bridge-row-metadata {
     flex-direction: row;
     align-items: center;
 }
 
-.bridge-row-name, .bridge-row-meta {
+.bridge-row-metadata {
+    margin-top: 3px;
+}
+
+.bridge-row-name, .bridge-row-meta, .bridge-row-update {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -251,14 +257,21 @@
     display: flex;
 }
 
-.bridge-row-meta {
-    color: var(--bridge-secondary);
+.bridge-row-meta, .bridge-row-update {
     font-size: 11px;
-    margin-top: 3px;
 }
 
-.bridge-row-update .bridge-row-meta {
-    color: var(--bridge-accent);
+.bridge-row-meta {
+    flex-shrink: 1;
+    min-width: 0;
+    color: var(--bridge-secondary);
+}
+
+.bridge-row-update {
+    flex-shrink: 0;
+    max-width: 100%;
+    margin-left: 3px;
+    color: var(--bridge-update-text);
 }
 
 .bridge-details {

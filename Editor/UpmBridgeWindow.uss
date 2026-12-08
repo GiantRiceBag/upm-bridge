@@ -14,6 +14,9 @@
     --bridge-secondary: #b5bdc9;
     --bridge-accent: #a5c8ff;
     --bridge-selection: #263e5c;
+    --bridge-subscription-text: #a7f0ce;
+    --bridge-subscription-bg: #153d33;
+    --bridge-subscription-accent: #68d3a5;
     --bridge-primary: #285aad;
     --bridge-primary-hover: #3469be;
 }
@@ -28,6 +31,9 @@
     --bridge-secondary: #4d5969;
     --bridge-accent: #184c97;
     --bridge-selection: #cddff9;
+    --bridge-subscription-text: #14523c;
+    --bridge-subscription-bg: #d9f1e3;
+    --bridge-subscription-accent: #1c835b;
     --bridge-primary: #235cac;
     --bridge-primary-hover: #19488c;
 }
@@ -209,8 +215,17 @@
     border-bottom-color: var(--bridge-line);
 }
 
+.bridge-row-subscribed {
+    border-left-color: var(--bridge-subscription-accent);
+}
+
 .unity-collection-view__item--selected .bridge-package-row {
     border-left-color: var(--bridge-accent);
+}
+
+.bridge-row-heading {
+    flex-direction: row;
+    align-items: center;
 }
 
 .bridge-row-name, .bridge-row-meta {
@@ -220,8 +235,20 @@
 }
 
 .bridge-row-name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
     -unity-font-style: bold;
     color: var(--bridge-text);
+}
+
+.bridge-row-subscription {
+    display: none;
+    margin-left: 8px;
+}
+
+.bridge-row-subscribed .bridge-row-subscription {
+    display: flex;
 }
 
 .bridge-row-meta {
@@ -275,11 +302,20 @@
     margin-top: 3px;
 }
 
-.bridge-badge {
-    padding: 3px 7px;
-    color: var(--bridge-accent);
-    background-color: var(--bridge-selection);
+.bridge-subscription-badge {
+    flex-shrink: 0;
+    padding: 2px 6px;
+    color: var(--bridge-secondary);
+    background-color: var(--bridge-sidebar);
     border-radius: var(--bridge-radius);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.bridge-subscription-badge--active {
+    color: var(--bridge-subscription-text);
+    background-color: var(--bridge-subscription-bg);
+    -unity-font-style: bold;
 }
 
 .bridge-version-picker {

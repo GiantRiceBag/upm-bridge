@@ -358,7 +358,14 @@ namespace UpmBridge.Editor
         {
             var row = Element("bridge-package-row");
             row.pickingMode = PickingMode.Ignore;
-            row.Add(StyledLabel("", "bridge-row-name"));
+            var heading = Element("bridge-row-heading");
+            heading.pickingMode = PickingMode.Ignore;
+            heading.Add(StyledLabel("", "bridge-row-name"));
+            Label subscription = StyledLabel("已订阅", "bridge-subscription-badge");
+            subscription.AddToClassList("bridge-subscription-badge--active");
+            subscription.AddToClassList("bridge-row-subscription");
+            heading.Add(subscription);
+            row.Add(heading);
             row.Add(StyledLabel("", "bridge-row-meta"));
             return row;
         }
@@ -366,17 +373,17 @@ namespace UpmBridge.Editor
         private void BindRow(VisualElement row, int index)
         {
             string name = _visibleNames[index];
-            ((Label)row[0]).text = GetDisplayName(name);
+            row.Q<Label>(className: "bridge-row-name").text = GetDisplayName(name);
+            bool hasUpdate = HasUpdate(name);
             var state = new List<string>();
             if (_installed.TryGetValue(name, out InstalledPackage installed))
                 state.Add(installed.IsEmbedded ? $"已嵌入 {installed.Version}" : $"已安装 {installed.Version}");
-            if (IsSubscribed(name))
-                state.Add("已订阅");
-            if (HasUpdate(name))
+            if (hasUpdate)
                 state.Add($"可更新至 {catalog[name].Latest}");
 
-            ((Label)row[1]).text = state.Count > 0 ? string.Join(" · ", state) : name;
-            row.EnableInClassList("bridge-row-update", HasUpdate(name));
+            row.Q<Label>(className: "bridge-row-meta").text = state.Count > 0 ? string.Join(" · ", state) : name;
+            row.EnableInClassList("bridge-row-update", hasUpdate);
+            row.EnableInClassList("bridge-row-subscribed", IsSubscribed(name));
             row.tooltip = name;
         }
 
@@ -421,14 +428,16 @@ namespace UpmBridge.Editor
             summary.Add(VersionStat(installed?.IsEmbedded == true ? "项目嵌入" : "项目安装",
                 installed?.Version ?? "未安装"));
             summary.Add(VersionStat("仓库最新", package?.Latest ?? "—"));
-            if (IsSubscribed(_selectedName))
-                summary.Add(StyledLabel("已订阅", "bridge-badge"));
+            bool isSubscribed = IsSubscribed(_selectedName);
+            Label subscription = StyledLabel(isSubscribed ? "已订阅" : "未订阅", "bridge-subscription-badge");
+            subscription.EnableInClassList("bridge-subscription-badge--active", isSubscribed);
+            summary.Add(subscription);
             _details.Add(summary);
 
             if (package == null || package.Versions.Count == 0)
             {
                 _details.Add(StyledLabel("仓库中暂未找到可用版本。", "bridge-empty"));
-                if (IsSubscribed(_selectedName))
+                if (isSubscribed)
                     _details.Add(ActionButton("停止跟踪更新", Unsubscribe));
 
                 return;
@@ -441,7 +450,7 @@ namespace UpmBridge.Editor
             var actions = Element("bridge-actions");
             var primary = ActionButton("", PreviewInstall, true);
             actions.Add(primary);
-            if (IsSubscribed(_selectedName))
+            if (isSubscribed)
                 actions.Add(ActionButton("停止跟踪更新", Unsubscribe));
             _details.Add(actions);
 

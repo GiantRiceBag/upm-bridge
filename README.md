@@ -1,5 +1,27 @@
 # UPM Bridge
 
-面向 Unity 2022.3 的编辑器工具，用于将包仓库中的指定版本纳入项目的 Packages 目录，随项目一起提交。
+UPM Bridge 是 Unity 2022.3 及更新版本的 Editor 工具。开发者可以从 npm 兼容的仓库选择版本，将包及同源依赖嵌入项目，随项目 Git 提交交给打包机。
 
-当前版本包含 UPM 包清单和 Editor 程序集定义。
+## 安装与配置
+
+在 Unity 的 **Window → Package Manager** 选择 **+ → Add package from git URL**，填入项目要使用的 GitHub 版本。
+
+```text
+https://github.com/GiantRiceBag/upm-bridge.git
+```
+
+打开 **Tools → UPM Bridge**，填写仓库地址和包名前缀，然后点击 **保存并刷新**。例如使用前缀 `com.example` 时，Bridge 会浏览该前缀下的包，并负责安装它们的同前缀依赖。
+
+## 安装、更新与回退
+
+1. 在列表中选择包，再选择目标版本。窗口会显示项目安装版本、仓库最新版本及依赖。
+2. 点击 **预览安装并订阅**、**预览迁移到项目**、**预览更新** 或 **预览回退**，检查完整的版本变更。
+3. 点击 **应用变更**。Bridge 下载并校验所有所需归档，随后把包写入 `Packages/<包名>/`。项目清单里被迁移包的旧同名依赖会被移除。其他来源的依赖由 Unity 按项目配置解析。
+
+同一个包被要求使用不同版本时，预览会给出引用方和版本。**停止跟踪更新**会从已订阅列表移除该包，项目仍使用磁盘上的嵌入版本。
+
+项目设置保存在 `Assets/Editor/UPMBridge/UPMBridgeSettings.asset`。需要打包机使用这些版本时，将生成的完整包目录（包括 `.meta`）和项目的 `Packages/manifest.json`、`Packages/packages-lock.json` 一起提交。团队可随项目提交设置资产及其 `.meta`，共享订阅列表。
+
+## 本地开发
+
+UnityDevComponents 中的开发目录为 `Assets/Scripts/UPMBridge/`。使用独立 Git 仓库管理，GitHub 仓库根目录是 UPM 包入口。

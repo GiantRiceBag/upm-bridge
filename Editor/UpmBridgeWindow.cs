@@ -12,6 +12,8 @@ namespace UpmBridge.Editor
 {
     internal sealed class UpmBridgeWindow : EditorWindow
     {
+        private const string StyleGuid = "e96d1dbc26aa48dc9c8a88632782fdd5";
+
         private static readonly string[] Filters = { "全部", "已订阅", "可更新" };
 
         private readonly Dictionary<string, RegistryPackage> catalog =
@@ -22,19 +24,25 @@ namespace UpmBridge.Editor
             new Dictionary<string, InstalledPackage>(StringComparer.Ordinal);
         private List<string> _visibleNames = new List<string>();
         private CancellationTokenSource _operation;
-        private string _selectedName;
+        [SerializeField] private string _selectedName;
         private string _selectedVersion;
         private InstallPlan _pendingPlan;
         private TextField _registryUrl;
         private TextField _scope;
         private Button _save;
-        private ToolbarButton _refresh;
+        private Button _cancel;
+        private Button _toggleSettings;
+        private VisualElement _settingsRow;
+        private Label _registrySummary;
+        private bool _loadedCatalog;
+        private Button _refresh;
         private ToolbarSearchField _search;
-        private ToolbarMenu _filterMenu;
+        private Button[] _filterButtons;
+        private Label _searchPlaceholder;
         private ListView _list;
         private ScrollView _details;
         private HelpBox _status;
-        private int _filter;
+        [SerializeField] private int _filter;
 
         private void OnDisable()
         {
@@ -46,7 +54,7 @@ namespace UpmBridge.Editor
         {
             UpmBridgeWindow window = GetWindow<UpmBridgeWindow>();
             window.titleContent = new GUIContent("UPM Bridge");
-            window.minSize = new Vector2(620, 370);
+            window.minSize = new Vector2(640, 400);
             window.Show();
         }
 
@@ -55,91 +63,124 @@ namespace UpmBridge.Editor
         /// </summary>
         public void CreateGUI()
         {
-            rootVisualElement.Clear();
-            _settings = UpmBridgeSettings.Load();
+            VisualElement root = rootVisualElement;
+            root.Clear();
+            root.AddToClassList("bridge");
+            root.EnableInClassList("bridge-dark", EditorGUIUtility.isProSkin);
+            root.EnableInClassList("bridge-light", !EditorGUIUtility.isProSkin);
+            StyleSheet styles = AssetDatabase.LoadAssetAtPath<StyleSheet>(AssetDatabase.GUIDToAssetPath(StyleGuid));
+            if (styles != null && !root.styleSheets.Contains(styles))
+                root.styleSheets.Add(styles);
 
-            var toolbar = new Toolbar();
-            _refresh = new ToolbarButton(RefreshCatalog) { text = "刷新" };
-            _filterMenu = new ToolbarMenu { text = Filters[_filter] };
+            _settings = UpmBridgeSettings.Load();
+            var header = Element("bridge-header");
+            var title = Element("bridge-identity");
+            title.Add(StyledLabel("UPM Bridge", "bridge-title"));
+            _registrySummary = StyledLabel("", "bridge-muted");
+            title.Add(_registrySummary);
+            header.Add(title);
+            _toggleSettings = ActionButton("仓库设置", ToggleSettings);
+            _refresh = ActionButton("刷新", RefreshCatalog, true);
+            _refresh.AddToClassList("bridge-refresh");
+            header.Add(_toggleSettings);
+            header.Add(_refresh);
+            root.Add(header);
+
+            _settingsRow = Element("bridge-settings");
+            _settingsRow.style.display = HasRegistrySettings() ? DisplayStyle.None : DisplayStyle.Flex;
+            _registryUrl = new TextField("仓库地址") { value = _settings?.RegistryUrl ?? "" };
+            _registryUrl.tooltip = "npm 兼容包仓库的 HTTP 或 HTTPS 地址";
+            _registryUrl.AddToClassList("bridge-url");
+            _registryUrl.RegisterValueChangedCallback(_ => UpdateControls());
+            _scope = new TextField("包名前缀") { value = _settings?.Scope ?? "" };
+            _scope.tooltip = "例如 com.example，包依赖按同一个前缀匹配";
+            _scope.AddToClassList("bridge-scope");
+            _scope.RegisterValueChangedCallback(_ => UpdateControls());
+            _save = ActionButton("保存并刷新", SaveRegistry);
+            _settingsRow.Add(_registryUrl);
+            _settingsRow.Add(_scope);
+            _settingsRow.Add(_save);
+            root.Add(_settingsRow);
+
+            var split = new TwoPaneSplitView(0, 286, TwoPaneSplitViewOrientation.Horizontal);
+            split.AddToClassList("bridge-browser");
+            var sidebar = Element("bridge-sidebar");
+            var tools = Element("bridge-list-tools");
+            var searchRow = Element("bridge-search-row");
+            _search = new ToolbarSearchField { tooltip = "按包名或显示名称搜索" };
+            _search.AddToClassList("bridge-search");
+            _searchPlaceholder = StyledLabel("搜索包名", "bridge-search-placeholder");
+            _search.RegisterValueChangedCallback(change =>
+            {
+                _searchPlaceholder.style.display = string.IsNullOrEmpty(change.newValue)
+                    ? DisplayStyle.Flex
+                    : DisplayStyle.None;
+                RebuildList();
+            });
+            searchRow.Add(_search);
+            searchRow.Add(_searchPlaceholder);
+            tools.Add(searchRow);
+
+            var filterRow = Element("bridge-filter-row");
+            _filterButtons = new Button[Filters.Length];
             for (int index = 0; index < Filters.Length; index++)
             {
                 int filter = index;
-                _filterMenu.menu.AppendAction(Filters[filter], _ => SetFilter(filter),
-                    _ => _filter == filter ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+                Button button = ActionButton(Filters[index], () => SetFilter(filter));
+                button.AddToClassList("bridge-filter");
+                _filterButtons[index] = button;
+                filterRow.Add(button);
             }
 
-            _search = new ToolbarSearchField { tooltip = "搜索包名或显示名称" };
-            _search.style.flexGrow = 1;
-            _search.RegisterValueChangedCallback(_ => RebuildList());
-            toolbar.Add(_refresh);
-            toolbar.Add(_filterMenu);
-            toolbar.Add(_search);
-            rootVisualElement.Add(toolbar);
-
-            var settingsRow = new VisualElement();
-            settingsRow.style.flexDirection = FlexDirection.Row;
-            settingsRow.style.alignItems = Align.Center;
-            settingsRow.style.marginTop = 6;
-            settingsRow.style.marginBottom = 6;
-            settingsRow.style.marginLeft = 8;
-            settingsRow.style.marginRight = 8;
-            var registryLabel = new Label("仓库地址");
-            registryLabel.style.marginRight = 6;
-            _registryUrl = new TextField { value = _settings?.RegistryUrl ?? "" };
-            _registryUrl.tooltip = "填写 npm 兼容的 Unity 包仓库地址";
-            _registryUrl.style.flexGrow = 1;
-            _registryUrl.RegisterValueChangedCallback(_ => UpdateControls());
-            _scope = new TextField { value = _settings?.Scope ?? "" };
-            _scope.tooltip = "包名前缀，例如 com.example";
-            _scope.style.width = 155;
-            _scope.RegisterValueChangedCallback(_ => UpdateControls());
-            var scopeLabel = new Label("包名前缀");
-            scopeLabel.style.marginLeft = 8;
-            _save = new Button(SaveRegistry) { text = "保存" };
-            settingsRow.Add(registryLabel);
-            settingsRow.Add(_registryUrl);
-            settingsRow.Add(scopeLabel);
-            settingsRow.Add(_scope);
-            settingsRow.Add(_save);
-            rootVisualElement.Add(settingsRow);
-
-            var split = new TwoPaneSplitView(0, 260, TwoPaneSplitViewOrientation.Horizontal);
-            split.style.flexGrow = 1;
+            tools.Add(filterRow);
+            sidebar.Add(tools);
             _list = new ListView
             {
-                fixedItemHeight = 45,
+                fixedItemHeight = 51,
                 selectionType = SelectionType.Single,
                 makeItem = MakeRow,
                 bindItem = BindRow
             };
+            _list.AddToClassList("bridge-list");
             _list.selectionChanged += SelectionChanged;
-            _list.style.minWidth = 170;
-            _details = new ScrollView();
-            _details.style.minWidth = 280;
-            _details.contentContainer.style.paddingLeft = 14;
-            _details.contentContainer.style.paddingRight = 14;
-            _details.contentContainer.style.paddingTop = 9;
-            _details.contentContainer.style.paddingBottom = 9;
-            split.Add(_list);
-            split.Add(_details);
-            rootVisualElement.Add(split);
+            sidebar.Add(_list);
 
+            _details = new ScrollView(ScrollViewMode.Vertical);
+            _details.AddToClassList("bridge-details");
+            _details.contentContainer.AddToClassList("bridge-details-content");
+            split.Add(sidebar);
+            split.Add(_details);
+            root.Add(split);
+
+            var footer = Element("bridge-footer");
             _status = new HelpBox();
-            _status.style.marginLeft = 8;
-            _status.style.marginRight = 8;
-            _status.style.marginBottom = 6;
+            _status.AddToClassList("bridge-status");
             _status.style.display = DisplayStyle.None;
-            rootVisualElement.Add(_status);
+            _cancel = ActionButton("取消", () => _operation?.Cancel());
+            _cancel.style.display = DisplayStyle.None;
+            footer.Add(_status);
+            footer.Add(_cancel);
+            root.Add(footer);
 
             try
             {
                 _installed = InstalledPackages.Read();
                 RebuildList();
+                if (!Application.isBatchMode && HasRegistrySettings())
+                    root.schedule.Execute(RefreshCatalog);
             }
             catch (Exception error)
             {
                 SetStatus(error.Message, HelpBoxMessageType.Error);
             }
+        }
+
+        private void ToggleSettings()
+        {
+            bool show = _settingsRow.style.display == DisplayStyle.None;
+            _settingsRow.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            if (show)
+                _registryUrl.Focus();
         }
 
         private void SaveRegistry()
@@ -159,13 +200,15 @@ namespace UpmBridge.Editor
                 {
                     _settings.SaveRegistry(registry, scope);
                     catalog.Clear();
+                    _loadedCatalog = false;
                     _pendingPlan = null;
                     RebuildList();
                 }
 
                 _registryUrl.SetValueWithoutNotify(registry.AbsoluteUri);
                 _scope.SetValueWithoutNotify(scope);
-                SetStatus("已保存仓库设置。", HelpBoxMessageType.Info);
+                _settingsRow.style.display = DisplayStyle.None;
+                RefreshCatalog();
             }
             catch (Exception error)
             {
@@ -194,8 +237,10 @@ namespace UpmBridge.Editor
                 foreach (RegistryPackage package in packages)
                     catalog.Add(package.Name, package);
 
+                _loadedCatalog = true;
+                _pendingPlan = null;
                 RebuildList();
-                SetStatus($"已读取 {catalog.Count} 个包。", HelpBoxMessageType.Info);
+                _status.style.display = DisplayStyle.None;
             });
         }
 
@@ -231,7 +276,6 @@ namespace UpmBridge.Editor
         private void SetFilter(int filter)
         {
             _filter = filter;
-            _filterMenu.text = Filters[filter];
             RebuildList();
         }
 
@@ -254,6 +298,13 @@ namespace UpmBridge.Editor
             _list.SetSelectionWithoutNotify(selectedIndex < 0 ? Array.Empty<int>() : new[] { selectedIndex });
             SelectPackage(selectedIndex < 0 ? null : _visibleNames[selectedIndex]);
             _list.RefreshItems();
+            for (int index = 0; index < _filterButtons.Length; index++)
+                _filterButtons[index].EnableInClassList("bridge-filter-active", index == _filter);
+
+            _registrySummary.text = HasRegistrySettings()
+                ? new Uri(_settings.RegistryUrl).Authority + (_loadedCatalog ? $"  ·  {catalog.Count} 个包" : "")
+                : "配置包仓库以开始";
+            _registrySummary.tooltip = _settings?.RegistryUrl;
             DrawDetails();
             UpdateControls();
         }
@@ -271,17 +322,10 @@ namespace UpmBridge.Editor
 
         private static VisualElement MakeRow()
         {
-            var row = new VisualElement { pickingMode = PickingMode.Ignore };
-            row.style.justifyContent = Justify.Center;
-            row.style.paddingLeft = 6;
-            var name = new Label { pickingMode = PickingMode.Ignore };
-            name.style.overflow = Overflow.Hidden;
-            name.style.textOverflow = TextOverflow.Ellipsis;
-            row.Add(name);
-            var version = new Label { pickingMode = PickingMode.Ignore };
-            version.style.opacity = 0.78f;
-            version.style.fontSize = 11;
-            row.Add(version);
+            var row = Element("bridge-package-row");
+            row.pickingMode = PickingMode.Ignore;
+            row.Add(StyledLabel("", "bridge-row-name"));
+            row.Add(StyledLabel("", "bridge-row-meta"));
             return row;
         }
 
@@ -298,6 +342,7 @@ namespace UpmBridge.Editor
                 state.Add($"可更新至 {catalog[name].Latest}");
 
             ((Label)row[1]).text = state.Count > 0 ? string.Join(" · ", state) : name;
+            row.EnableInClassList("bridge-row-update", HasUpdate(name));
             row.tooltip = name;
         }
 
@@ -321,51 +366,112 @@ namespace UpmBridge.Editor
         private void DrawDetails()
         {
             _details.Clear();
+            _details.scrollOffset = Vector2.zero;
             if (_selectedName == null)
             {
-                string message = _settings == null ? "填写仓库地址和包名前缀，保存后刷新包列表。" : "没有匹配的包。";
-                _details.Add(WrappingLabel(message));
+                _details.Add(StyledLabel(GetEmptyMessage(), "bridge-empty"));
                 return;
             }
 
-            var title = new Label(GetDisplayName(_selectedName));
-            title.style.fontSize = 18;
-            title.style.unityFontStyleAndWeight = FontStyle.Bold;
-            title.style.marginBottom = 4;
-            _details.Add(title);
-            _details.Add(new Label(_selectedName));
-
+            _details.Add(StyledLabel(GetDisplayName(_selectedName), "bridge-package-title"));
+            _details.Add(StyledLabel(_selectedName, "bridge-package-id"));
             if (_pendingPlan != null)
             {
                 DrawPlan(_pendingPlan);
                 return;
             }
 
-            if (_installed.TryGetValue(_selectedName, out InstalledPackage installed))
-                _details.Add(new Label($"当前版本  {installed.Version}"));
+            _installed.TryGetValue(_selectedName, out InstalledPackage installed);
+            catalog.TryGetValue(_selectedName, out RegistryPackage package);
+            var summary = Element("bridge-version-summary");
+            summary.Add(VersionStat(installed?.IsEmbedded == true ? "项目嵌入" : "项目安装",
+                installed?.Version ?? "未安装"));
+            summary.Add(VersionStat("仓库最新", package?.Latest ?? "—"));
+            if (IsSubscribed(_selectedName))
+                summary.Add(StyledLabel("已订阅", "bridge-badge"));
+            _details.Add(summary);
 
-            if (!catalog.TryGetValue(_selectedName, out RegistryPackage package) || package.Versions.Count == 0)
+            if (package == null || package.Versions.Count == 0)
             {
-                _details.Add(WrappingLabel("仓库中暂未找到可用版本。"));
+                _details.Add(StyledLabel("仓库中暂未找到可用版本。", "bridge-empty"));
+                if (IsSubscribed(_selectedName))
+                    _details.Add(ActionButton("停止跟踪更新", Unsubscribe));
+
                 return;
             }
 
             _selectedVersion = package.GetVersion(_selectedVersion) == null ? package.Latest : _selectedVersion;
             var versions = new DropdownField("目标版本", package.Versions.ToList(), _selectedVersion);
-            versions.style.marginTop = 10;
+            versions.AddToClassList("bridge-version-picker");
             _details.Add(versions);
-            var action = new Button(PreviewInstall) { text = "预览安装" };
-            action.SetEnabled(installed?.IsEmbedded != true);
-            _details.Add(action);
+            var actions = Element("bridge-actions");
+            var primary = ActionButton("", PreviewInstall, true);
+            actions.Add(primary);
+            if (IsSubscribed(_selectedName))
+                actions.Add(ActionButton("停止跟踪更新", Unsubscribe));
+            _details.Add(actions);
 
-            var versionDetails = new VisualElement();
+            var versionDetails = Element("bridge-version-details");
             _details.Add(versionDetails);
             versions.RegisterValueChangedCallback(change =>
             {
                 _selectedVersion = change.newValue;
+                UpdateVersionAction(primary, installed);
                 DrawVersion(versionDetails, package.GetVersion(_selectedVersion));
             });
+            UpdateVersionAction(primary, installed);
             DrawVersion(versionDetails, package.GetVersion(_selectedVersion));
+        }
+
+        private string GetEmptyMessage()
+        {
+            if (!HasRegistrySettings())
+                return "填写仓库地址和包名前缀以浏览可用包。";
+            if (!_loadedCatalog)
+                return "刷新以读取包目录。";
+            if (!string.IsNullOrWhiteSpace(_search.value))
+                return "没有匹配的包。";
+            if (_filter == 1)
+                return "选择一个包和版本，即可订阅。";
+            if (_filter == 2)
+                return "当前没有可更新的包。";
+
+            return "仓库中没有匹配该前缀的包。";
+        }
+
+        private void UpdateVersionAction(Button primary, InstalledPackage installed)
+        {
+            if (installed?.IsEmbedded != true)
+            {
+                primary.text = installed == null ? "预览安装并订阅" : "预览迁移到项目";
+                return;
+            }
+
+            bool subscribed = IsSubscribed(_selectedName);
+            bool atTarget = installed.Version == _selectedVersion;
+            primary.SetEnabled(!atTarget || !subscribed);
+            if (atTarget)
+                primary.text = subscribed ? "已订阅此包" : "预览订阅";
+            else
+                primary.text = PackageVersion.Comparer.Compare(_selectedVersion, installed.Version) < 0
+                    ? "预览回退"
+                    : "预览更新";
+        }
+
+        private void Unsubscribe()
+        {
+            try
+            {
+                string name = _selectedName;
+                _settings.SetSubscribed(name, false);
+                _pendingPlan = null;
+                RebuildList();
+                SetStatus($"{name} 已停止跟踪更新。", HelpBoxMessageType.Info);
+            }
+            catch (Exception error)
+            {
+                SetStatus(error.Message, HelpBoxMessageType.Error);
+            }
         }
 
         private void PreviewInstall()
@@ -380,9 +486,10 @@ namespace UpmBridge.Editor
                 SetStatus("正在检查包版本和依赖…", HelpBoxMessageType.Info);
                 var client = new RegistryClient(registry, _settings.Scope);
                 _installed = InstalledPackages.Read();
-                _pendingPlan = await InstallPlan.CreateAsync(packageName, version, client, catalog, _installed,
+                InstallPlan plan = await InstallPlan.CreateAsync(packageName, version, client, catalog, _installed,
                     _settings.Subscriptions, token);
                 token.ThrowIfCancellationRequested();
+                _pendingPlan = plan;
                 _status.style.display = DisplayStyle.None;
                 DrawDetails();
             });
@@ -390,26 +497,37 @@ namespace UpmBridge.Editor
 
         private void DrawPlan(InstallPlan plan)
         {
-            _details.Add(WrappingLabel("变更预览"));
+            _details.Add(StyledLabel("变更预览", "bridge-section-heading"));
             foreach (PlannedPackage package in plan.Packages)
             {
                 string before = package.Previous?.Version ?? "未安装";
                 string change = package.NeedsArchive ? $"{before}  →  {package.Version}" : $"{package.Version}（已嵌入）";
-                _details.Add(WrappingLabel($"{package.Name}  {change}"));
+                _details.Add(InfoRow(package.Name, change));
             }
 
             if (plan.RemovedEntries.Count > 0)
             {
-                _details.Add(WrappingLabel(
-                    $"项目清单将移除这些包的旧依赖声明：{string.Join("、", plan.RemovedEntries)}"));
+                _details.Add(new HelpBox(
+                    $"迁移后将从项目清单移除旧的同名声明：{string.Join("、", plan.RemovedEntries)}",
+                    HelpBoxMessageType.Info));
             }
 
-            _details.Add(new Button(ApplyInstall) { text = "应用变更" });
-            _details.Add(new Button(() =>
+            var embedded = new HashSet<string>(plan.Packages.Select(package => package.Name), StringComparer.Ordinal);
+            string[] external = plan.Packages.SelectMany(package => package.Target.Manifest.Dependencies)
+                .Where(dependency => !embedded.Contains(dependency.Key))
+                .Select(dependency => $"{dependency.Key}@{dependency.Value}")
+                .Distinct().OrderBy(item => item, StringComparer.Ordinal).ToArray();
+            if (external.Length > 0)
+                _details.Add(StyledLabel($"由 Unity 解析的依赖  {string.Join("、", external)}", "bridge-note"));
+
+            var actions = Element("bridge-actions");
+            actions.Add(ActionButton("应用变更", ApplyInstall, true));
+            actions.Add(ActionButton("返回版本", () =>
             {
                 _pendingPlan = null;
                 DrawDetails();
-            }) { text = "返回版本" });
+            }));
+            _details.Add(actions);
         }
 
         private void ApplyInstall()
@@ -438,25 +556,60 @@ namespace UpmBridge.Editor
 
             PackageManifest manifest = version.Manifest;
             if (!string.IsNullOrWhiteSpace(manifest.Description))
-                container.Add(WrappingLabel(manifest.Description));
+                container.Add(StyledLabel(manifest.Description, "bridge-description"));
             if (!string.IsNullOrWhiteSpace(manifest.Unity))
-                container.Add(new Label($"最低 Unity 版本  {manifest.Unity}{manifest.UnityRelease}"));
+            {
+                string minimum = string.IsNullOrWhiteSpace(manifest.UnityRelease)
+                    ? manifest.Unity
+                    : $"{manifest.Unity}.{manifest.UnityRelease}";
+                container.Add(InfoRow("最低 Unity 版本", minimum));
+            }
             if (manifest.Dependencies.Count == 0)
                 return;
 
-            var heading = new Label("依赖");
-            heading.style.unityFontStyleAndWeight = FontStyle.Bold;
-            heading.style.marginTop = 10;
-            container.Add(heading);
+            container.Add(StyledLabel("依赖", "bridge-section-heading"));
             foreach (var dependency in manifest.Dependencies.OrderBy(item => item.Key, StringComparer.Ordinal))
-                container.Add(WrappingLabel($"{dependency.Key}  {dependency.Value}"));
+                container.Add(InfoRow(dependency.Key, dependency.Value));
         }
 
-        private static Label WrappingLabel(string text)
+        private static VisualElement VersionStat(string caption, string value)
         {
-            var label = new Label(text);
-            label.style.whiteSpace = WhiteSpace.Normal;
+            var stat = Element("bridge-stat");
+            stat.Add(StyledLabel(caption, "bridge-muted"));
+            stat.Add(StyledLabel(value, "bridge-stat-value"));
+            return stat;
+        }
+
+        private static VisualElement InfoRow(string label, string value)
+        {
+            var row = Element("bridge-info-row");
+            row.Add(StyledLabel(label, "bridge-info-name"));
+            row.Add(StyledLabel(value, "bridge-info-value"));
+            return row;
+        }
+
+        private static VisualElement Element(string className)
+        {
+            var element = new VisualElement();
+            element.AddToClassList(className);
+            return element;
+        }
+
+        private static Label StyledLabel(string text, string className)
+        {
+            var label = new Label(text) { pickingMode = PickingMode.Ignore };
+            label.AddToClassList(className);
             return label;
+        }
+
+        private static Button ActionButton(string text, Action action, bool primary = false)
+        {
+            var button = new Button(action) { text = text };
+            button.AddToClassList("bridge-button");
+            if (primary)
+                button.AddToClassList("bridge-primary");
+
+            return button;
         }
 
         private string GetDisplayName(string name)
@@ -473,7 +626,13 @@ namespace UpmBridge.Editor
         {
             return _installed.TryGetValue(name, out InstalledPackage installed) &&
                    catalog.TryGetValue(name, out RegistryPackage package) && package.Latest != null &&
-                   ((IComparer<string>)PackageVersion.Comparer).Compare(package.Latest, installed.Version) > 0;
+                   PackageVersion.Comparer.Compare(package.Latest, installed.Version) > 0;
+        }
+
+        private bool HasRegistrySettings()
+        {
+            return PackageManifest.IsValidName(_settings?.Scope) &&
+                   RegistryClient.TryParseUrl(_settings.RegistryUrl, out _);
         }
 
         private void UpdateControls()
@@ -482,16 +641,15 @@ namespace UpmBridge.Editor
                 return;
 
             bool busy = _operation != null;
+            _toggleSettings.SetEnabled(!busy);
             _registryUrl.SetEnabled(!busy);
             _scope.SetEnabled(!busy);
             _save.SetEnabled(!busy && RegistryClient.TryParseUrl(_registryUrl.value, out _) &&
                              PackageManifest.IsValidName(_scope.value?.Trim()));
-            _refresh.SetEnabled(!busy && RegistryClient.TryParseUrl(_settings?.RegistryUrl, out _) &&
-                                PackageManifest.IsValidName(_settings?.Scope));
-            _list.SetEnabled(!busy);
+            _refresh.SetEnabled(!busy && HasRegistrySettings());
+            _list.parent.SetEnabled(!busy);
             _details.SetEnabled(!busy);
-            _filterMenu.SetEnabled(!busy);
-            _search.SetEnabled(!busy);
+            _cancel.style.display = busy ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         private void SetStatus(string message, HelpBoxMessageType type)

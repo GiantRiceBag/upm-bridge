@@ -6,7 +6,7 @@ namespace UpmBridge.Editor
 {
     internal sealed class PackageVersion : IComparer<string>
     {
-        internal static readonly PackageVersion Comparer = new PackageVersion();
+        internal static readonly IComparer<string> Comparer = new PackageVersion();
 
         private static readonly Regex Pattern = new Regex(
             @"\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z",

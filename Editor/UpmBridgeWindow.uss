@@ -1,0 +1,355 @@
+.bridge {
+    flex-grow: 1;
+    font-size: 12px;
+    --bridge-radius: 5px;
+}
+
+.bridge-dark {
+    --bridge-background: #26282d;
+    --bridge-sidebar: #202227;
+    --bridge-surface: #303239;
+    --bridge-hover: #383b43;
+    --bridge-line: #454951;
+    --bridge-text: #f0f2f6;
+    --bridge-secondary: #b5bdc9;
+    --bridge-accent: #a5c8ff;
+    --bridge-selection: #263e5c;
+    --bridge-primary: #285aad;
+    --bridge-primary-hover: #3469be;
+}
+
+.bridge-light {
+    --bridge-background: #f7f8fa;
+    --bridge-sidebar: #eef1f5;
+    --bridge-surface: #ffffff;
+    --bridge-hover: #dce3ee;
+    --bridge-line: #c9d1dd;
+    --bridge-text: #202732;
+    --bridge-secondary: #4d5969;
+    --bridge-accent: #184c97;
+    --bridge-selection: #cddff9;
+    --bridge-primary: #235cac;
+    --bridge-primary-hover: #19488c;
+}
+
+.bridge-header, .bridge-settings, .bridge-sidebar, .bridge-details, .bridge-footer {
+    color: var(--bridge-text);
+    background-color: var(--bridge-background);
+}
+
+.bridge-header {
+    min-height: 62px;
+    padding: 9px 16px;
+    flex-direction: row;
+    align-items: center;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--bridge-line);
+}
+
+.bridge-identity {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.bridge-title {
+    font-size: 21px;
+    -unity-font-style: bold;
+    margin-bottom: 2px;
+}
+
+.bridge-muted, .bridge-package-id, .bridge-note, .bridge-empty {
+    color: var(--bridge-secondary);
+}
+
+.bridge-header .bridge-muted {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.bridge-settings {
+    flex-direction: row;
+    align-items: flex-end;
+    padding: 10px 16px;
+    background-color: var(--bridge-surface);
+    border-bottom-width: 1px;
+    border-bottom-color: var(--bridge-line);
+}
+
+.bridge-settings .unity-base-field {
+    flex-direction: column;
+    align-items: stretch;
+    margin: 0 9px 0 0;
+}
+
+.bridge-settings .unity-base-field__label {
+    margin-bottom: 4px;
+    color: var(--bridge-secondary);
+    min-width: 0;
+}
+
+.bridge-url {
+    flex-grow: 1;
+}
+
+.bridge-scope {
+    width: 138px;
+}
+
+.bridge-settings .unity-base-field__input, .bridge-version-picker .unity-base-field__input {
+    min-height: 25px;
+}
+
+.bridge-browser {
+    flex-grow: 1;
+}
+
+.bridge-sidebar {
+    min-width: 212px;
+    background-color: var(--bridge-sidebar);
+    border-right-width: 1px;
+    border-right-color: var(--bridge-line);
+}
+
+.bridge-list-tools {
+    padding: 8px 8px 7px;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--bridge-line);
+}
+
+.bridge-search-row {
+    margin-bottom: 6px;
+}
+
+.bridge-search {
+    align-self: stretch;
+    min-width: 0;
+    width: auto;
+    margin: 0;
+}
+
+.bridge-search-placeholder {
+    position: absolute;
+    top: 0;
+    left: 23px;
+    bottom: 0;
+    color: var(--bridge-secondary);
+    -unity-text-align: middle-left;
+    font-size: 11px;
+}
+
+.bridge-filter-row {
+    flex-direction: row;
+}
+
+.bridge-filter-row .bridge-filter {
+    flex-grow: 1;
+    flex-shrink: 0;
+    min-height: 23px;
+}
+
+.bridge-filter-row .bridge-filter:last-child {
+    margin-right: 0;
+}
+
+.bridge-filter-active {
+    color: var(--bridge-accent);
+    background-color: var(--bridge-selection);
+    -unity-font-style: bold;
+}
+
+.bridge-refresh {
+    min-width: 58px;
+}
+
+.bridge-button {
+    min-height: 27px;
+    white-space: nowrap;
+    padding: 3px 10px;
+    margin: 0 5px 0 0;
+    border-radius: var(--bridge-radius);
+}
+
+.bridge-primary {
+    color: #ffffff;
+    background-color: var(--bridge-primary);
+    border-color: var(--bridge-primary);
+    -unity-font-style: bold;
+}
+
+.bridge-primary:hover:enabled {
+    background-color: var(--bridge-primary-hover);
+}
+
+.bridge-primary:focus {
+    border-color: var(--bridge-accent);
+}
+
+.bridge-list {
+    flex-grow: 1;
+}
+
+.bridge-list .unity-collection-view__item {
+    background-color: var(--bridge-sidebar);
+}
+
+.bridge-list .unity-collection-view__item:hover {
+    background-color: var(--bridge-hover);
+}
+
+.bridge-list .unity-collection-view__item--selected,
+.bridge-list .unity-collection-view__item--selected:hover {
+    background-color: var(--bridge-selection);
+}
+
+.bridge-package-row {
+    flex-grow: 1;
+    justify-content: center;
+    padding: 0 9px;
+    border-left-width: 3px;
+    border-left-color: transparent;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--bridge-line);
+}
+
+.unity-collection-view__item--selected .bridge-package-row {
+    border-left-color: var(--bridge-accent);
+}
+
+.bridge-row-name, .bridge-row-meta {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.bridge-row-name {
+    -unity-font-style: bold;
+    color: var(--bridge-text);
+}
+
+.bridge-row-meta {
+    color: var(--bridge-secondary);
+    font-size: 11px;
+    margin-top: 3px;
+}
+
+.bridge-row-update .bridge-row-meta {
+    color: var(--bridge-accent);
+}
+
+.bridge-details {
+    min-width: 300px;
+}
+
+.bridge-details-content {
+    padding: 18px 20px 20px;
+}
+
+.bridge-package-title {
+    font-size: 22px;
+    -unity-font-style: bold;
+    white-space: normal;
+}
+
+.bridge-package-id {
+    margin-bottom: 13px;
+    white-space: normal;
+}
+
+.bridge-version-summary {
+    flex-direction: row;
+    align-items: center;
+    padding: 10px 11px;
+    margin-bottom: 11px;
+    background-color: var(--bridge-surface);
+    border-width: 1px;
+    border-color: var(--bridge-line);
+    border-radius: var(--bridge-radius);
+}
+
+.bridge-stat {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+.bridge-stat-value {
+    font-size: 17px;
+    -unity-font-style: bold;
+    margin-top: 3px;
+}
+
+.bridge-badge {
+    padding: 3px 7px;
+    color: var(--bridge-accent);
+    background-color: var(--bridge-selection);
+    border-radius: var(--bridge-radius);
+}
+
+.bridge-version-picker {
+    width: 236px;
+    max-width: 100%;
+    margin: 0 0 8px;
+}
+
+.bridge-version-picker .unity-base-field__label {
+    min-width: 64px;
+}
+
+.bridge-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin: 8px 0 7px;
+}
+
+.bridge-version-details {
+    margin-top: 6px;
+}
+
+.bridge-description, .bridge-empty, .bridge-note, .bridge-info-name, .bridge-info-value {
+    white-space: normal;
+}
+
+.bridge-description, .bridge-note {
+    margin: 6px 0 9px;
+}
+
+.bridge-empty {
+    padding-top: 12px;
+}
+
+.bridge-section-heading {
+    font-size: 14px;
+    -unity-font-style: bold;
+    margin: 12px 0 7px;
+}
+
+.bridge-info-row {
+    flex-direction: row;
+    align-items: flex-start;
+    padding: 6px 1px;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--bridge-line);
+}
+
+.bridge-info-name {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+.bridge-info-value {
+    color: var(--bridge-secondary);
+    -unity-text-align: upper-right;
+    margin-left: 8px;
+}
+
+.bridge-footer {
+    flex-direction: row;
+    align-items: center;
+}
+
+.bridge-status {
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin: 0;
+}

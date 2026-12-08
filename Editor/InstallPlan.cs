@@ -9,22 +9,23 @@ namespace UpmBridge.Editor
 {
     internal sealed class PlannedPackage
     {
-        internal PlannedPackage(RegistryVersion target, InstalledPackage previous, string requestedBy, string packagesPath)
+        internal PlannedPackage(string name, RegistryVersion target, InstalledPackage previous, string packagesPath)
         {
+            Name = name;
             Target = target;
             Previous = previous;
-            RequestedBy = requestedBy;
-            Destination = previous?.EmbeddedPath ?? Path.Combine(packagesPath, target.Manifest.Name);
+            Destination = previous?.EmbeddedPath ?? Path.Combine(packagesPath, name);
         }
 
+        internal string Name { get; }
         internal RegistryVersion Target { get; }
         internal InstalledPackage Previous { get; }
-        internal string RequestedBy { get; }
-        internal string Name => Target.Manifest.Name;
-        internal string Version => Target.Manifest.Version;
         internal string Destination { get; }
-        internal bool NeedsArchive => Previous?.IsEmbedded != true || Previous.Version != Version ||
-                                      !InstallPlan.DependenciesMatch(Previous.Dependencies, Target.Manifest.Dependencies);
+        internal string Version => Target?.Manifest.Version ?? Previous.Version;
+        internal IReadOnlyDictionary<string, string> Dependencies => Target?.Manifest.Dependencies ?? Previous.Dependencies;
+        internal bool NeedsArchive => Target != null &&
+                                      (Previous?.IsEmbedded != true || Previous.Version != Version ||
+                                       !InstallPlan.DependenciesMatch(Previous.Dependencies, Dependencies));
     }
 
     internal sealed class InstallPlan
@@ -54,53 +55,21 @@ namespace UpmBridge.Editor
             IReadOnlyCollection<string> subscriptions)
         {
             string packagesPath = InstalledPackages.PackagesPath;
-            var pending = new Queue<(string Name, string Version, string RequestedBy)>();
-            var packages = new Dictionary<string, PlannedPackage>(StringComparer.Ordinal);
-            pending.Enqueue((name, version, "所选版本"));
+            if (name == BridgePackageName)
+                throw new InvalidOperationException("UPM Bridge 通过项目的 Git UPM 链接更新。");
 
-            while (pending.Count > 0)
+            catalog.TryGetValue(name, out RegistryPackage rootPackage);
+            RegistryVersion target = rootPackage?.GetVersion(version);
+            if (target == null)
+                throw new InvalidOperationException($"所选版本 {name}@{version} 在仓库中不可用。");
+
+            installed.TryGetValue(name, out InstalledPackage previous);
+            var packages = new Dictionary<string, PlannedPackage>(StringComparer.Ordinal)
             {
-                var requirement = pending.Dequeue();
-                if (packages.TryGetValue(requirement.Name, out PlannedPackage planned))
-                {
-                    if (planned.Version != requirement.Version)
-                    {
-                        throw new InvalidOperationException(
-                            $"{requirement.Name} 存在版本冲突。\n" +
-                            $"{planned.RequestedBy} 要求 {planned.Version}，{requirement.RequestedBy} 要求 {requirement.Version}。");
-                    }
-
-                    continue;
-                }
-
-                if (requirement.Name == BridgePackageName)
-                    throw new InvalidOperationException("UPM Bridge 通过项目的 Git UPM 链接更新。");
-
-                installed.TryGetValue(requirement.Name, out InstalledPackage previous);
-                if (requirement.Name != name && subscriptions.Contains(requirement.Name) &&
-                    previous?.IsEmbedded == true && previous.Version != requirement.Version)
-                {
-                    throw new InvalidOperationException(
-                        $"{requirement.RequestedBy} 要求 {requirement.Name}@{requirement.Version}。" +
-                        $"项目已订阅该包并嵌入 {previous.Version}。");
-                }
-
-                catalog.TryGetValue(requirement.Name, out RegistryPackage package);
-
-                RegistryVersion target = package?.GetVersion(requirement.Version);
-                if (target == null)
-                {
-                    throw new InvalidOperationException(
-                        $"{requirement.RequestedBy} 所需的 {requirement.Name}@{requirement.Version} 在仓库中不可用。");
-                }
-
-                packages.Add(requirement.Name, new PlannedPackage(target, previous, requirement.RequestedBy, packagesPath));
-                foreach (var dependency in target.Manifest.Dependencies)
-                {
-                    if (catalog.ContainsKey(dependency.Key))
-                        pending.Enqueue((dependency.Key, dependency.Value, $"{requirement.Name}@{requirement.Version}"));
-                }
-            }
+                [name] = new PlannedPackage(name, target, previous, packagesPath)
+            };
+            if (!TryResolveDependencies(packages, catalog, installed, subscriptions, packagesPath, out string conflict))
+                throw new InvalidOperationException(conflict);
 
             PlannedPackage[] ordered = packages.Values.OrderBy(package => package.Name, StringComparer.Ordinal).ToArray();
             string path = Path.Combine(packagesPath, "manifest.json");
@@ -120,6 +89,100 @@ namespace UpmBridge.Editor
             var plan = new InstallPlan(name, ordered, path, original, updated, removed);
             plan.Validate(installed);
             return plan;
+        }
+
+        private static bool TryResolveDependencies(Dictionary<string, PlannedPackage> packages,
+            IReadOnlyDictionary<string, RegistryPackage> catalog, IReadOnlyDictionary<string, InstalledPackage> installed,
+            IReadOnlyCollection<string> subscriptions, string packagesPath, out string conflict)
+        {
+            var pending = new Dictionary<string, List<(string Version, string RequestedBy)>>(StringComparer.Ordinal);
+            foreach (PlannedPackage package in packages.Values)
+            {
+                foreach (var dependency in package.Dependencies)
+                {
+                    if (!catalog.ContainsKey(dependency.Key))
+                        continue;
+
+                    string requestedBy = $"{package.Name}@{package.Version}";
+                    if (packages.TryGetValue(dependency.Key, out PlannedPackage selected))
+                    {
+                        if (!PackageVersion.MeetsMinimum(selected.Version, dependency.Value))
+                        {
+                            conflict = $"{requestedBy} 要求 {dependency.Key} {PackageVersion.MinimumLabel(dependency.Value)}，" +
+                                       $"当前计划使用 {selected.Version}。";
+                            return false;
+                        }
+
+                        continue;
+                    }
+
+                    if (!pending.TryGetValue(dependency.Key, out var requests))
+                    {
+                        requests = new List<(string Version, string RequestedBy)>();
+                        pending.Add(dependency.Key, requests);
+                    }
+
+                    requests.Add((dependency.Value, requestedBy));
+                }
+            }
+
+            if (pending.Count == 0)
+            {
+                conflict = FindInstalledConflict(packages, installed);
+                return conflict == null;
+            }
+
+            var next = pending.OrderBy(item => item.Key, StringComparer.Ordinal).First();
+            if (next.Key == BridgePackageName)
+            {
+                conflict = "UPM Bridge 通过项目的 Git UPM 链接更新。";
+                return false;
+            }
+
+            installed.TryGetValue(next.Key, out InstalledPackage previous);
+            bool pinned = previous?.IsEmbedded == true && subscriptions.Contains(next.Key);
+            conflict = null;
+            foreach (PlannedPackage candidate in GetCandidates(catalog[next.Key], previous, pinned, next.Value, packagesPath))
+            {
+                // 更换候选版本时，重新读取当前计划的依赖，旧候选的传递依赖不会参与下一轮。
+                packages.Add(next.Key, candidate);
+                if (TryResolveDependencies(packages, catalog, installed, subscriptions, packagesPath, out string candidateConflict))
+                    return true;
+
+                packages.Remove(next.Key);
+                conflict ??= candidateConflict;
+            }
+
+            if (conflict == null)
+            {
+                string requirements = string.Join("，", next.Value.Select(request =>
+                    $"{request.RequestedBy} 要求 {PackageVersion.MinimumLabel(request.Version)}"));
+                conflict = pinned
+                    ? $"{next.Key} 已单独订阅并嵌入 {previous.Version}。{requirements}。"
+                    : $"仓库中没有满足要求的 {next.Key} 版本。{requirements}。";
+            }
+
+            return false;
+        }
+
+        private static IEnumerable<PlannedPackage> GetCandidates(RegistryPackage package, InstalledPackage previous,
+            bool pinned, IReadOnlyList<(string Version, string RequestedBy)> requests, string packagesPath)
+        {
+            if (previous?.IsEmbedded == true && requests.All(request => PackageVersion.MeetsMinimum(previous.Version, request.Version)))
+                yield return new PlannedPackage(package.Name, null, previous, packagesPath);
+
+            foreach (string version in package.Versions.Reverse())
+            {
+                if ((pinned && version != previous.Version) ||
+                    !requests.All(request => PackageVersion.MeetsMinimum(version, request.Version)))
+                {
+                    continue;
+                }
+
+                var candidate = new PlannedPackage(package.Name, package.GetVersion(version), previous, packagesPath);
+                if (candidate.NeedsArchive)
+                    yield return candidate;
+            }
         }
 
         internal static bool DependenciesMatch(IReadOnlyDictionary<string, string> left,
@@ -156,37 +219,47 @@ namespace UpmBridge.Editor
                     // Unity 会把 Packages 下的单个路径解析到已挂载的 UPM 包。父目录枚举只检查磁盘上的冲突。
                     throw new IOException($"安装位置已被其他文件占用（{package.Destination}）。");
                 }
+            }
 
-                foreach (var dependency in package.Target.Manifest.Dependencies)
+            string conflict = FindInstalledConflict(byName, installed);
+            if (conflict != null)
+                throw new InvalidOperationException(conflict);
+        }
+
+        private static string FindInstalledConflict(IReadOnlyDictionary<string, PlannedPackage> planned,
+            IReadOnlyDictionary<string, InstalledPackage> installed)
+        {
+            foreach (PlannedPackage package in planned.Values)
+            {
+                foreach (var dependency in package.Dependencies)
                 {
-                    if (!byName.ContainsKey(dependency.Key) &&
+                    if (!planned.ContainsKey(dependency.Key) &&
                         installed.TryGetValue(dependency.Key, out InstalledPackage external) &&
-                        external.IsEmbedded && external.Version != dependency.Value)
+                        external.IsEmbedded && !PackageVersion.MeetsMinimum(external.Version, dependency.Value))
                     {
-                        throw new InvalidOperationException(
-                            $"{package.Name}@{package.Version} 要求 {dependency.Key}@{dependency.Value}。" +
-                            $"项目中已嵌入 {external.Version}。");
+                        return $"{package.Name}@{package.Version} 要求 {dependency.Key} " +
+                               $"{PackageVersion.MinimumLabel(dependency.Value)}。项目中已嵌入 {external.Version}。";
                     }
                 }
             }
 
             foreach (var dependent in installed)
             {
-                if (byName.ContainsKey(dependent.Key))
+                if (planned.ContainsKey(dependent.Key))
                     continue;
 
                 foreach (var dependency in dependent.Value.Dependencies)
                 {
-                    if (byName.TryGetValue(dependency.Key, out PlannedPackage replacement) &&
-                        replacement.Previous?.Version != replacement.Version &&
-                        replacement.Version != dependency.Value)
+                    if (planned.TryGetValue(dependency.Key, out PlannedPackage replacement) &&
+                        !PackageVersion.MeetsMinimum(replacement.Version, dependency.Value))
                     {
-                        throw new InvalidOperationException(
-                            $"{dependent.Key}@{dependent.Value.Version} 要求 {dependency.Key}@{dependency.Value}，" +
-                            $"本次操作将使用 {replacement.Version}。");
+                        return $"{dependent.Key}@{dependent.Value.Version} 要求 {dependency.Key} " +
+                               $"{PackageVersion.MinimumLabel(dependency.Value)}，本次操作将使用 {replacement.Version}。";
                     }
                 }
             }
+
+            return null;
         }
     }
 }

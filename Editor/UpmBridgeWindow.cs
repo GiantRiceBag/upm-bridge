@@ -542,7 +542,7 @@ namespace UpmBridge.Editor
             }
 
             var embedded = new HashSet<string>(plan.Packages.Select(package => package.Name), StringComparer.Ordinal);
-            string[] external = plan.Packages.SelectMany(package => package.Target.Manifest.Dependencies)
+            string[] external = plan.Packages.SelectMany(package => package.Dependencies)
                 .Where(dependency => !embedded.Contains(dependency.Key))
                 .Select(dependency => $"{dependency.Key}@{dependency.Value}")
                 .Distinct().OrderBy(item => item, StringComparer.Ordinal).ToArray();
@@ -577,7 +577,7 @@ namespace UpmBridge.Editor
             });
         }
 
-        private static void DrawVersion(VisualElement container, RegistryVersion version)
+        private void DrawVersion(VisualElement container, RegistryVersion version)
         {
             container.Clear();
             if (version == null)
@@ -598,7 +598,12 @@ namespace UpmBridge.Editor
 
             container.Add(StyledLabel("依赖", "bridge-section-heading"));
             foreach (var dependency in manifest.Dependencies.OrderBy(item => item.Key, StringComparer.Ordinal))
-                container.Add(InfoRow(dependency.Key, dependency.Value));
+            {
+                string requirement = catalog.ContainsKey(dependency.Key)
+                    ? PackageVersion.MinimumLabel(dependency.Value)
+                    : dependency.Value;
+                container.Add(InfoRow(dependency.Key, requirement));
+            }
         }
 
         private static VisualElement VersionStat(string caption, string value)

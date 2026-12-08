@@ -61,6 +61,17 @@ namespace UpmBridge.Editor
             return true;
         }
 
+        internal static bool MeetsMinimum(string version, string minimum)
+        {
+            return version == minimum ||
+                   (IsValid(version) && IsValid(minimum) && Comparer.Compare(version, minimum) >= 0);
+        }
+
+        internal static string MinimumLabel(string minimum)
+        {
+            return IsValid(minimum) ? $"≥ {minimum}" : minimum;
+        }
+
         private static int ComparePrereleasePart(string left, string right)
         {
             bool leftIsNumber = IsNumber(left);

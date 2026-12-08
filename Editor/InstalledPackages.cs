@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Newtonsoft.Json.Linq;
 using UnityEditor.PackageManager;
 using UnityEngine;
 using PackageInfo = UnityEditor.PackageManager.PackageInfo;
@@ -36,18 +37,18 @@ namespace UpmBridge.Editor
                 if (!PackageManifest.IsValidName(package.name) || package.source == PackageSource.Embedded)
                     continue;
 
-                var dependencies = package.dependencies.ToDictionary(
+                var dependencies = (package.dependencies ?? Array.Empty<DependencyInfo>()).ToDictionary(
                     dependency => dependency.name, dependency => dependency.version, StringComparer.Ordinal);
                 result[package.name] = new InstalledPackage(package.version, dependencies, null);
             }
 
             foreach (string directory in Directory.EnumerateDirectories(PackagesPath))
             {
-                string path = Path.Combine(directory, "package.json");
-                if (!File.Exists(path))
+                string path = Directory.EnumerateFiles(directory, "package.json").FirstOrDefault();
+                if (path == null)
                     continue;
 
-                PackageManifest manifest = PackageManifest.Read(path);
+                PackageManifest manifest = new PackageManifest(JObject.Parse(PhysicalPackageFiles.ReadManifest(path)));
                 if (!PackageManifest.IsValidName(manifest.Name) || !PackageVersion.IsValid(manifest.Version))
                     throw new InvalidDataException($"嵌入包的包名或版本无效（{path}）。");
 

@@ -106,6 +106,27 @@ namespace UpmBridge.Editor
             return data == null ? null : new RegistryPackage(name, data);
         }
 
+        internal static async Task DownloadAsync(RegistryVersion version, string destination, CancellationToken token)
+        {
+            if (!Uri.TryCreate(version.Tarball, UriKind.Absolute, out Uri uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) || uri.UserInfo.Length != 0)
+            {
+                throw new InvalidDataException($"{version.Manifest.Name} 缺少有效的归档下载地址。");
+            }
+
+            using (HttpResponseMessage response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token)
+                       .ConfigureAwait(false))
+            {
+                response.EnsureSuccessStatusCode();
+                using (Stream input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write,
+                           FileShare.None, 81920, useAsync: true))
+                {
+                    await input.CopyToAsync(output, 81920, token).ConfigureAwait(false);
+                }
+            }
+        }
+
         private static async Task<JObject> GetJsonAsync(Uri uri, bool allowMissing, CancellationToken token)
         {
             using (var request = new HttpRequestMessage(HttpMethod.Get, uri))

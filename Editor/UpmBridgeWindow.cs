@@ -23,6 +23,8 @@ namespace UpmBridge.Editor
         private List<string> _visibleNames = new List<string>();
         private CancellationTokenSource _operation;
         private string _selectedName;
+        private string _selectedVersion;
+        private InstallPlan _pendingPlan;
         private TextField _registryUrl;
         private TextField _scope;
         private Button _save;
@@ -157,6 +159,7 @@ namespace UpmBridge.Editor
                 {
                     _settings.SaveRegistry(registry, scope);
                     catalog.Clear();
+                    _pendingPlan = null;
                     RebuildList();
                 }
 
@@ -249,7 +252,7 @@ namespace UpmBridge.Editor
                 selectedIndex = 0;
 
             _list.SetSelectionWithoutNotify(selectedIndex < 0 ? Array.Empty<int>() : new[] { selectedIndex });
-            _selectedName = selectedIndex < 0 ? null : _visibleNames[selectedIndex];
+            SelectPackage(selectedIndex < 0 ? null : _visibleNames[selectedIndex]);
             _list.RefreshItems();
             DrawDetails();
             UpdateControls();
@@ -300,8 +303,19 @@ namespace UpmBridge.Editor
 
         private void SelectionChanged(IEnumerable<object> selection)
         {
-            _selectedName = selection.OfType<string>().FirstOrDefault();
+            SelectPackage(selection.OfType<string>().FirstOrDefault());
             DrawDetails();
+        }
+
+        private void SelectPackage(string name)
+        {
+            if (_selectedName != name)
+            {
+                _selectedVersion = null;
+                _pendingPlan = null;
+            }
+
+            _selectedName = name;
         }
 
         private void DrawDetails()
@@ -321,6 +335,12 @@ namespace UpmBridge.Editor
             _details.Add(title);
             _details.Add(new Label(_selectedName));
 
+            if (_pendingPlan != null)
+            {
+                DrawPlan(_pendingPlan);
+                return;
+            }
+
             if (_installed.TryGetValue(_selectedName, out InstalledPackage installed))
                 _details.Add(new Label($"当前版本  {installed.Version}"));
 
@@ -330,13 +350,84 @@ namespace UpmBridge.Editor
                 return;
             }
 
-            var versions = new DropdownField("版本", package.Versions.ToList(), package.Latest);
+            _selectedVersion = package.GetVersion(_selectedVersion) == null ? package.Latest : _selectedVersion;
+            var versions = new DropdownField("目标版本", package.Versions.ToList(), _selectedVersion);
             versions.style.marginTop = 10;
             _details.Add(versions);
+            var action = new Button(PreviewInstall) { text = "预览安装" };
+            action.SetEnabled(installed?.IsEmbedded != true);
+            _details.Add(action);
+
             var versionDetails = new VisualElement();
             _details.Add(versionDetails);
-            versions.RegisterValueChangedCallback(change => DrawVersion(versionDetails, package.GetVersion(change.newValue)));
-            DrawVersion(versionDetails, package.GetVersion(versions.value));
+            versions.RegisterValueChangedCallback(change =>
+            {
+                _selectedVersion = change.newValue;
+                DrawVersion(versionDetails, package.GetVersion(_selectedVersion));
+            });
+            DrawVersion(versionDetails, package.GetVersion(_selectedVersion));
+        }
+
+        private void PreviewInstall()
+        {
+            if (!RegistryClient.TryParseUrl(_settings?.RegistryUrl, out Uri registry))
+                return;
+
+            string packageName = _selectedName;
+            string version = _selectedVersion;
+            RunOperation(async token =>
+            {
+                SetStatus("正在检查包版本和依赖…", HelpBoxMessageType.Info);
+                var client = new RegistryClient(registry, _settings.Scope);
+                _installed = InstalledPackages.Read();
+                _pendingPlan = await InstallPlan.CreateAsync(packageName, version, client, catalog, _installed,
+                    _settings.Subscriptions, token);
+                token.ThrowIfCancellationRequested();
+                _status.style.display = DisplayStyle.None;
+                DrawDetails();
+            });
+        }
+
+        private void DrawPlan(InstallPlan plan)
+        {
+            _details.Add(WrappingLabel("变更预览"));
+            foreach (PlannedPackage package in plan.Packages)
+            {
+                string before = package.Previous?.Version ?? "未安装";
+                string change = package.NeedsArchive ? $"{before}  →  {package.Version}" : $"{package.Version}（已嵌入）";
+                _details.Add(WrappingLabel($"{package.Name}  {change}"));
+            }
+
+            if (plan.RemovedEntries.Count > 0)
+            {
+                _details.Add(WrappingLabel(
+                    $"项目清单将移除这些包的旧依赖声明：{string.Join("、", plan.RemovedEntries)}"));
+            }
+
+            _details.Add(new Button(ApplyInstall) { text = "应用变更" });
+            _details.Add(new Button(() =>
+            {
+                _pendingPlan = null;
+                DrawDetails();
+            }) { text = "返回版本" });
+        }
+
+        private void ApplyInstall()
+        {
+            InstallPlan plan = _pendingPlan;
+            if (plan == null)
+                return;
+
+            RunOperation(async token =>
+            {
+                await PackageInstaller.ApplyAsync(plan, _settings, message => SetStatus(message, HelpBoxMessageType.Info), token);
+                _pendingPlan = null;
+                _installed = InstalledPackages.Read();
+                RebuildList();
+                SetStatus("已写入 Packages，Unity 正在解析项目依赖。", HelpBoxMessageType.Info);
+                UnityEditor.PackageManager.Client.Resolve();
+                AssetDatabase.Refresh();
+            });
         }
 
         private static void DrawVersion(VisualElement container, RegistryVersion version)
@@ -398,6 +489,9 @@ namespace UpmBridge.Editor
             _refresh.SetEnabled(!busy && RegistryClient.TryParseUrl(_settings?.RegistryUrl, out _) &&
                                 PackageManifest.IsValidName(_settings?.Scope));
             _list.SetEnabled(!busy);
+            _details.SetEnabled(!busy);
+            _filterMenu.SetEnabled(!busy);
+            _search.SetEnabled(!busy);
         }
 
         private void SetStatus(string message, HelpBoxMessageType type)

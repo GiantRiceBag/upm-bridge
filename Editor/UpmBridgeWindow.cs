@@ -13,7 +13,10 @@ namespace UpmBridge.Editor
     internal sealed class UpmBridgeWindow : EditorWindow
     {
         private const string StyleGuid = "e96d1dbc26aa48dc9c8a88632782fdd5";
+        private const float DefaultSidebarWidth = 286f;
 
+        private static readonly Vector2 DefaultWindowSize = new Vector2(1280, 720);
+        private static readonly Vector2 MinimumWindowSize = new Vector2(640, 400);
         private static readonly string[] Filters = { "全部", "已订阅", "可更新" };
 
         private readonly Dictionary<string, RegistryPackage> catalog =
@@ -32,6 +35,7 @@ namespace UpmBridge.Editor
         private Button _cancel;
         private Button _toggleSettings;
         private VisualElement _settingsRow;
+        private VisualElement _sidebar;
         private Label _registrySummary;
         private bool _loadedCatalog;
         private Button _refresh;
@@ -43,18 +47,58 @@ namespace UpmBridge.Editor
         private HelpBox _status;
         [SerializeField] private int _filter;
 
+        private static string LayoutPreferenceKey => "com.ljw.upm-bridge.layout." + Application.dataPath;
+
+        private void OnEnable()
+        {
+            titleContent = new GUIContent("UPM Bridge");
+            minSize = MinimumWindowSize;
+        }
+
         private void OnDisable()
         {
             _operation?.Cancel();
+
+            string preferenceKey = LayoutPreferenceKey;
+            Vector2 size = position.size;
+            if (!docked && size.x >= MinimumWindowSize.x && size.y >= MinimumWindowSize.y)
+            {
+                EditorPrefs.SetFloat(preferenceKey + ".width", size.x);
+                EditorPrefs.SetFloat(preferenceKey + ".height", size.y);
+            }
+
+            float sidebarWidth = _sidebar?.layout.width ?? 0;
+            if (sidebarWidth > 0)
+                EditorPrefs.SetFloat(preferenceKey + ".sidebarWidth", sidebarWidth);
         }
 
         [MenuItem("Tools/UPM Bridge")]
         private static void Open()
         {
-            UpmBridgeWindow window = GetWindow<UpmBridgeWindow>();
-            window.titleContent = new GUIContent("UPM Bridge");
-            window.minSize = new Vector2(640, 400);
+            if (HasOpenInstances<UpmBridgeWindow>())
+            {
+                GetWindow<UpmBridgeWindow>();
+                return;
+            }
+
+            var window = CreateInstance<UpmBridgeWindow>();
+            string preferenceKey = LayoutPreferenceKey;
+            var savedSize = new Vector2(
+                EditorPrefs.GetFloat(preferenceKey + ".width", DefaultWindowSize.x),
+                EditorPrefs.GetFloat(preferenceKey + ".height", DefaultWindowSize.y));
+
+            Rect initialPosition = window.position;
+            initialPosition.size = Vector2.Max(MinimumWindowSize, savedSize);
+            Rect editorBounds = EditorGUIUtility.GetMainWindowPosition();
+            if (editorBounds.width > 0f && editorBounds.height > 0f)
+            {
+                initialPosition.size = Vector2.Max(MinimumWindowSize, Vector2.Min(savedSize, editorBounds.size));
+                initialPosition.center = editorBounds.center;
+            }
+
             window.Show();
+            // Unity 在显示窗口时恢复自己的布局，随后应用 Bridge 记录的浮动窗口尺寸。
+            window.position = initialPosition;
         }
 
         /// <summary>
@@ -96,9 +140,10 @@ namespace UpmBridge.Editor
             _settingsRow.Add(_save);
             root.Add(_settingsRow);
 
-            var split = new TwoPaneSplitView(0, 286, TwoPaneSplitViewOrientation.Horizontal);
+            float sidebarWidth = EditorPrefs.GetFloat(LayoutPreferenceKey + ".sidebarWidth", DefaultSidebarWidth);
+            var split = new TwoPaneSplitView(0, sidebarWidth, TwoPaneSplitViewOrientation.Horizontal);
             split.AddToClassList("bridge-browser");
-            var sidebar = Element("bridge-sidebar");
+            _sidebar = Element("bridge-sidebar");
             var tools = Element("bridge-list-tools");
             var searchRow = Element("bridge-search-row");
             _search = new ToolbarSearchField { tooltip = "按包名或显示名称搜索" };
@@ -127,7 +172,7 @@ namespace UpmBridge.Editor
             }
 
             tools.Add(filterRow);
-            sidebar.Add(tools);
+            _sidebar.Add(tools);
             _list = new ListView
             {
                 fixedItemHeight = 51,
@@ -137,12 +182,12 @@ namespace UpmBridge.Editor
             };
             _list.AddToClassList("bridge-list");
             _list.selectionChanged += SelectionChanged;
-            sidebar.Add(_list);
+            _sidebar.Add(_list);
 
             _details = new ScrollView(ScrollViewMode.Vertical);
             _details.AddToClassList("bridge-details");
             _details.contentContainer.AddToClassList("bridge-details-content");
-            split.Add(sidebar);
+            split.Add(_sidebar);
             split.Add(_details);
             root.Add(split);
 

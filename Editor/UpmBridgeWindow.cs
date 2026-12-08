@@ -28,7 +28,6 @@ namespace UpmBridge.Editor
         private string _selectedVersion;
         private InstallPlan _pendingPlan;
         private TextField _registryUrl;
-        private TextField _scope;
         private Button _save;
         private Button _cancel;
         private Button _toggleSettings;
@@ -92,13 +91,8 @@ namespace UpmBridge.Editor
             _registryUrl.tooltip = "npm 兼容包仓库的 HTTP 或 HTTPS 地址";
             _registryUrl.AddToClassList("bridge-url");
             _registryUrl.RegisterValueChangedCallback(_ => UpdateControls());
-            _scope = new TextField("包名前缀") { value = _settings?.Scope ?? "" };
-            _scope.tooltip = "例如 com.example，包依赖按同一个前缀匹配";
-            _scope.AddToClassList("bridge-scope");
-            _scope.RegisterValueChangedCallback(_ => UpdateControls());
             _save = ActionButton("保存并刷新", SaveRegistry);
             _settingsRow.Add(_registryUrl);
-            _settingsRow.Add(_scope);
             _settingsRow.Add(_save);
             root.Add(_settingsRow);
 
@@ -185,20 +179,18 @@ namespace UpmBridge.Editor
 
         private void SaveRegistry()
         {
-            string scope = _scope.value.Trim();
-            if (!RegistryClient.TryParseUrl(_registryUrl.value, out Uri registry) ||
-                !PackageManifest.IsValidName(scope))
+            if (!RegistryClient.TryParseUrl(_registryUrl.value, out Uri registry))
             {
-                SetStatus("请输入有效的仓库地址和包名前缀。", HelpBoxMessageType.Error);
+                SetStatus("请输入有效的 HTTP 或 HTTPS 仓库地址。", HelpBoxMessageType.Error);
                 return;
             }
 
             try
             {
                 _settings = UpmBridgeSettings.LoadOrCreate();
-                if (_settings.RegistryUrl != registry.AbsoluteUri || _settings.Scope != scope)
+                if (_settings.RegistryUrl != registry.AbsoluteUri)
                 {
-                    _settings.SaveRegistry(registry, scope);
+                    _settings.SaveRegistry(registry);
                     catalog.Clear();
                     _loadedCatalog = false;
                     _pendingPlan = null;
@@ -206,7 +198,6 @@ namespace UpmBridge.Editor
                 }
 
                 _registryUrl.SetValueWithoutNotify(registry.AbsoluteUri);
-                _scope.SetValueWithoutNotify(scope);
                 _settingsRow.style.display = DisplayStyle.None;
                 RefreshCatalog();
             }
@@ -220,16 +211,14 @@ namespace UpmBridge.Editor
 
         private void RefreshCatalog()
         {
-            if (!RegistryClient.TryParseUrl(_settings?.RegistryUrl, out Uri registry) || !PackageManifest.IsValidName(_settings.Scope))
+            if (!RegistryClient.TryParseUrl(_settings?.RegistryUrl, out Uri registry))
                 return;
 
             RunOperation(async token =>
             {
                 SetStatus("正在查询仓库…", HelpBoxMessageType.Info);
-                var client = new RegistryClient(registry, _settings.Scope);
-                IReadOnlyList<string> names = await client.ListNamesAsync(token);
-                IReadOnlyList<RegistryPackage> packages = await client.ReadCatalogAsync(
-                    names.Concat(_settings.Subscriptions.Where(client.IsInScope)), token);
+                var client = new RegistryClient(registry);
+                IReadOnlyList<RegistryPackage> packages = await client.ReadCatalogAsync(token);
                 token.ThrowIfCancellationRequested();
 
                 _installed = InstalledPackages.Read();
@@ -426,7 +415,7 @@ namespace UpmBridge.Editor
         private string GetEmptyMessage()
         {
             if (!HasRegistrySettings())
-                return "填写仓库地址和包名前缀以浏览可用包。";
+                return "填写仓库地址以浏览可用包。";
             if (!_loadedCatalog)
                 return "刷新以读取包目录。";
             if (!string.IsNullOrWhiteSpace(_search.value))
@@ -436,7 +425,7 @@ namespace UpmBridge.Editor
             if (_filter == 2)
                 return "当前没有可更新的包。";
 
-            return "仓库中没有匹配该前缀的包。";
+            return "仓库中没有可用的包。";
         }
 
         private void UpdateVersionAction(Button primary, InstalledPackage installed)
@@ -476,23 +465,18 @@ namespace UpmBridge.Editor
 
         private void PreviewInstall()
         {
-            if (!RegistryClient.TryParseUrl(_settings?.RegistryUrl, out Uri registry))
-                return;
-
-            string packageName = _selectedName;
-            string version = _selectedVersion;
-            RunOperation(async token =>
+            try
             {
-                SetStatus("正在检查包版本和依赖…", HelpBoxMessageType.Info);
-                var client = new RegistryClient(registry, _settings.Scope);
                 _installed = InstalledPackages.Read();
-                InstallPlan plan = await InstallPlan.CreateAsync(packageName, version, client, catalog, _installed,
-                    _settings.Subscriptions, token);
-                token.ThrowIfCancellationRequested();
-                _pendingPlan = plan;
+                _pendingPlan = InstallPlan.Create(_selectedName, _selectedVersion, catalog, _installed,
+                    _settings.Subscriptions);
                 _status.style.display = DisplayStyle.None;
                 DrawDetails();
-            });
+            }
+            catch (Exception error)
+            {
+                SetStatus(error.Message, HelpBoxMessageType.Error);
+            }
         }
 
         private void DrawPlan(InstallPlan plan)
@@ -631,8 +615,7 @@ namespace UpmBridge.Editor
 
         private bool HasRegistrySettings()
         {
-            return PackageManifest.IsValidName(_settings?.Scope) &&
-                   RegistryClient.TryParseUrl(_settings.RegistryUrl, out _);
+            return RegistryClient.TryParseUrl(_settings?.RegistryUrl, out _);
         }
 
         private void UpdateControls()
@@ -643,9 +626,7 @@ namespace UpmBridge.Editor
             bool busy = _operation != null;
             _toggleSettings.SetEnabled(!busy);
             _registryUrl.SetEnabled(!busy);
-            _scope.SetEnabled(!busy);
-            _save.SetEnabled(!busy && RegistryClient.TryParseUrl(_registryUrl.value, out _) &&
-                             PackageManifest.IsValidName(_scope.value?.Trim()));
+            _save.SetEnabled(!busy && RegistryClient.TryParseUrl(_registryUrl.value, out _));
             _refresh.SetEnabled(!busy && HasRegistrySettings());
             _list.parent.SetEnabled(!busy);
             _details.SetEnabled(!busy);

@@ -10,7 +10,7 @@ UPM Bridge 是 Unity 2022.3 及更新版本的 Editor 工具。开发者可以�
 https://github.com/GiantRiceBag/upm-bridge.git
 ```
 
-打开 **Tools → UPM Bridge**，填写仓库地址和包名前缀，然后点击 **保存并刷新**。例如使用前缀 `com.example` 时，Bridge 会浏览该前缀下的包，并负责安装它们的同前缀依赖。
+打开 **Tools → UPM Bridge**，填写仓库地址，然后点击 **保存并刷新**。Bridge 通过仓库的 `/-/all` 接口列出所有可用包，并在安装时解析同一仓库中的依赖。
 
 ## 安装、更新与回退
 

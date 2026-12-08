@@ -12,7 +12,6 @@ namespace UpmBridge.Editor
 {
     internal sealed class RegistryClient
     {
-        private const int SearchPageSize = 100;
         private const int MetadataConcurrency = 6;
 
         private static readonly HttpClient Http = new HttpClient
@@ -21,17 +20,10 @@ namespace UpmBridge.Editor
         };
 
         private readonly Uri registry;
-        private readonly string scope;
 
-        internal RegistryClient(Uri registry, string scope)
+        internal RegistryClient(Uri registry)
         {
             this.registry = registry;
-            this.scope = scope;
-        }
-
-        internal bool IsInScope(string name)
-        {
-            return name == scope || name.StartsWith(scope + ".", StringComparison.Ordinal);
         }
 
         internal static bool TryParseUrl(string text, out Uri registry)
@@ -47,46 +39,19 @@ namespace UpmBridge.Editor
             return Uri.TryCreate(address.AbsoluteUri.TrimEnd('/') + "/", UriKind.Absolute, out registry);
         }
 
-        internal async Task<IReadOnlyList<string>> ListNamesAsync(CancellationToken token)
+        internal async Task<IReadOnlyList<RegistryPackage>> ReadCatalogAsync(CancellationToken token)
         {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            int offset = 0;
-            string search = Uri.EscapeDataString(scope);
-            while (true)
-            {
-                var uri = new Uri(registry, $"-/v1/search?text={search}&size={SearchPageSize}&from={offset}");
-                JObject result = await GetJsonAsync(uri, false, token).ConfigureAwait(false);
-                if (!(result["objects"] is JArray packages))
-                    throw new InvalidDataException("仓库的搜索响应缺少 objects。");
-
-                int countBefore = names.Count;
-                foreach (JToken package in packages)
-                {
-                    string name = (string)package["package"]?["name"];
-                    if (PackageManifest.IsValidName(name) && IsInScope(name))
-                        names.Add(name);
-                }
-
-                offset += packages.Count;
-                int? total = (int?)result["total"];
-                if (packages.Count == 0 || (packages.Count < SearchPageSize && !(offset < total)))
-                    break;
-
-                if (names.Count == countBefore)
-                    throw new InvalidDataException("仓库搜索分页返回了重复结果。");
-            }
-
-            return names.OrderBy(name => name, StringComparer.Ordinal).ToArray();
-        }
-
-        internal async Task<IReadOnlyList<RegistryPackage>> ReadCatalogAsync(
-            IEnumerable<string> names, CancellationToken token)
-        {
-            string[] uniqueNames = names.Distinct(StringComparer.Ordinal).ToArray();
+            var endpoint = new Uri(registry, "-/all");
+            JObject directory = await GetJsonAsync(endpoint, false, token).ConfigureAwait(false);
+            string[] names = directory.Properties()
+                .Where(entry => PackageManifest.IsValidName(entry.Name) &&
+                                entry.Value is JObject package && (string)package["name"] == entry.Name)
+                .Select(entry => entry.Name)
+                .ToArray();
             var packages = new List<RegistryPackage>();
-            for (int offset = 0; offset < uniqueNames.Length; offset += MetadataConcurrency)
+            for (int offset = 0; offset < names.Length; offset += MetadataConcurrency)
             {
-                Task<RegistryPackage>[] requests = uniqueNames.Skip(offset).Take(MetadataConcurrency)
+                Task<RegistryPackage>[] requests = names.Skip(offset).Take(MetadataConcurrency)
                     .Select(name => ReadPackageAsync(name, token))
                     .ToArray();
                 RegistryPackage[] results = await Task.WhenAll(requests).ConfigureAwait(false);
@@ -96,7 +61,7 @@ namespace UpmBridge.Editor
             return packages;
         }
 
-        internal async Task<RegistryPackage> ReadPackageAsync(string name, CancellationToken token)
+        private async Task<RegistryPackage> ReadPackageAsync(string name, CancellationToken token)
         {
             if (!PackageManifest.IsValidName(name))
                 throw new ArgumentException($"无效的 Unity 包名（{name}）。", nameof(name));

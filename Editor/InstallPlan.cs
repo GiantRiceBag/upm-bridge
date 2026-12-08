@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -51,9 +49,9 @@ namespace UpmBridge.Editor
         internal string UpdatedManifest { get; }
         internal IReadOnlyList<string> RemovedEntries { get; }
 
-        internal static async Task<InstallPlan> CreateAsync(string name, string version, RegistryClient registry,
+        internal static InstallPlan Create(string name, string version,
             IReadOnlyDictionary<string, RegistryPackage> catalog, IReadOnlyDictionary<string, InstalledPackage> installed,
-            IReadOnlyCollection<string> subscriptions, CancellationToken token)
+            IReadOnlyCollection<string> subscriptions)
         {
             string packagesPath = InstalledPackages.PackagesPath;
             var pending = new Queue<(string Name, string Version, string RequestedBy)>();
@@ -62,7 +60,6 @@ namespace UpmBridge.Editor
 
             while (pending.Count > 0)
             {
-                token.ThrowIfCancellationRequested();
                 var requirement = pending.Dequeue();
                 if (packages.TryGetValue(requirement.Name, out PlannedPackage planned))
                 {
@@ -88,8 +85,7 @@ namespace UpmBridge.Editor
                         $"项目已订阅该包并嵌入 {previous.Version}。");
                 }
 
-                if (!catalog.TryGetValue(requirement.Name, out RegistryPackage package))
-                    package = await registry.ReadPackageAsync(requirement.Name, token).ConfigureAwait(false);
+                catalog.TryGetValue(requirement.Name, out RegistryPackage package);
 
                 RegistryVersion target = package?.GetVersion(requirement.Version);
                 if (target == null)
@@ -101,7 +97,7 @@ namespace UpmBridge.Editor
                 packages.Add(requirement.Name, new PlannedPackage(target, previous, requirement.RequestedBy, packagesPath));
                 foreach (var dependency in target.Manifest.Dependencies)
                 {
-                    if (registry.IsInScope(dependency.Key))
+                    if (catalog.ContainsKey(dependency.Key))
                         pending.Enqueue((dependency.Key, dependency.Value, $"{requirement.Name}@{requirement.Version}"));
                 }
             }

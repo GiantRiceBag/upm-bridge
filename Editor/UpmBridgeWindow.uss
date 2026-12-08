@@ -93,10 +93,6 @@
     flex-grow: 1;
 }
 
-.bridge-scope {
-    width: 138px;
-}
-
 .bridge-settings .unity-base-field__input, .bridge-version-picker .unity-base-field__input {
     min-height: 25px;
 }

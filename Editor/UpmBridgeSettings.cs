@@ -10,11 +10,9 @@ namespace UpmBridge.Editor
         internal const string AssetPath = "Assets/Editor/UPMBridge/UPMBridgeSettings.asset";
 
         [SerializeField] private string _registryUrl = "";
-        [SerializeField] private string _scope = "";
         [SerializeField] private List<string> _subscriptions = new List<string>();
 
         internal string RegistryUrl => _registryUrl;
-        internal string Scope => _scope;
         internal IReadOnlyList<string> Subscriptions => _subscriptions;
 
         internal static UpmBridgeSettings Load()
@@ -38,10 +36,9 @@ namespace UpmBridge.Editor
             return settings;
         }
 
-        internal void SaveRegistry(Uri registry, string scope)
+        internal void SaveRegistry(Uri registry)
         {
             _registryUrl = registry.AbsoluteUri;
-            _scope = scope;
             Save();
         }
 

@@ -1,0 +1,11 @@
+{
+  "name": "com.ljw.upm-bridge",
+  "version": "0.1.0",
+  "displayName": "UPM Bridge",
+  "description": "Unity Editor tooling for bringing registry packages into projects as embedded packages.",
+  "unity": "2022.3",
+  "documentationUrl": "https://github.com/GiantRiceBag/upm-bridge#readme",
+  "author": {
+    "name": "GiantRiceBag"
+  }
+}

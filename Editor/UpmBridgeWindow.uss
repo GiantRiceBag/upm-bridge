@@ -18,6 +18,9 @@
     --bridge-subscription-text: #a7f0ce;
     --bridge-subscription-bg: #153d33;
     --bridge-subscription-accent: #68d3a5;
+    --bridge-dependency-text: #e7d2ff;
+    --bridge-dependency-bg: #47315c;
+    --bridge-dependency-accent: #c9a2f0;
     --bridge-primary: #285aad;
     --bridge-primary-hover: #3469be;
 }
@@ -36,6 +39,9 @@
     --bridge-subscription-text: #14523c;
     --bridge-subscription-bg: #d9f1e3;
     --bridge-subscription-accent: #1c835b;
+    --bridge-dependency-text: #593486;
+    --bridge-dependency-bg: #ede1fa;
+    --bridge-dependency-accent: #8052ae;
     --bridge-primary: #235cac;
     --bridge-primary-hover: #19488c;
 }
@@ -221,6 +227,10 @@
     border-left-color: var(--bridge-subscription-accent);
 }
 
+.bridge-row-dependency {
+    border-left-color: var(--bridge-dependency-accent);
+}
+
 .unity-collection-view__item--selected .bridge-package-row {
     border-left-color: var(--bridge-accent);
 }
@@ -253,7 +263,8 @@
     margin-left: 8px;
 }
 
-.bridge-row-subscribed .bridge-row-subscription {
+.bridge-row-subscribed .bridge-row-subscription,
+.bridge-row-dependency .bridge-row-subscription {
     display: flex;
 }
 
@@ -328,6 +339,12 @@
 .bridge-subscription-badge--active {
     color: var(--bridge-subscription-text);
     background-color: var(--bridge-subscription-bg);
+    -unity-font-style: bold;
+}
+
+.bridge-subscription-badge--dependency {
+    color: var(--bridge-dependency-text);
+    background-color: var(--bridge-dependency-bg);
     -unity-font-style: bold;
 }
 

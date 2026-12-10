@@ -26,6 +26,7 @@ namespace UpmBridge.Editor
         private Dictionary<string, InstalledPackage> _installed =
             new Dictionary<string, InstalledPackage>(StringComparer.Ordinal);
         private List<string> _visibleNames = new List<string>();
+        private HashSet<string> _subscriptionDependencies = new HashSet<string>(StringComparer.Ordinal);
         private CancellationTokenSource _operation;
         [SerializeField] private string _selectedName;
         private string _selectedVersion;
@@ -316,9 +317,10 @@ namespace UpmBridge.Editor
         private void RebuildList()
         {
             string search = _search.value?.Trim() ?? "";
+            IReadOnlyList<string> subscriptions = _settings?.Subscriptions ?? Array.Empty<string>();
+            _subscriptionDependencies = InstalledPackages.FindSubscriptionDependencies(subscriptions, _installed);
             var names = new HashSet<string>(catalog.Keys, StringComparer.Ordinal);
-            if (_settings != null)
-                names.UnionWith(_settings.Subscriptions);
+            names.UnionWith(subscriptions);
 
             _visibleNames = names.Where(name => MatchesFilter(name, search))
                 .OrderBy(GetDisplayName, StringComparer.OrdinalIgnoreCase)
@@ -361,8 +363,7 @@ namespace UpmBridge.Editor
             var heading = Element("bridge-row-heading");
             heading.pickingMode = PickingMode.Ignore;
             heading.Add(StyledLabel("", "bridge-row-name"));
-            Label subscription = StyledLabel("已订阅", "bridge-subscription-badge");
-            subscription.AddToClassList("bridge-subscription-badge--active");
+            Label subscription = StyledLabel("", "bridge-subscription-badge");
             subscription.AddToClassList("bridge-row-subscription");
             heading.Add(subscription);
             row.Add(heading);
@@ -388,7 +389,11 @@ namespace UpmBridge.Editor
             bool hasUpdate = HasUpdate(name);
             update.text = hasUpdate ? $"· 可更新至 {catalog[name].Latest}" : "";
             update.style.display = hasUpdate ? DisplayStyle.Flex : DisplayStyle.None;
-            row.EnableInClassList("bridge-row-subscribed", IsSubscribed(name));
+            bool isSubscribed = IsSubscribed(name);
+            bool isDependency = _subscriptionDependencies.Contains(name);
+            SetSubscriptionBadge(row.Q<Label>(className: "bridge-row-subscription"), isSubscribed, isDependency);
+            row.EnableInClassList("bridge-row-subscribed", isSubscribed);
+            row.EnableInClassList("bridge-row-dependency", isDependency);
             row.tooltip = name;
         }
 
@@ -434,8 +439,8 @@ namespace UpmBridge.Editor
                 installed?.Version ?? "未安装"));
             summary.Add(VersionStat("仓库最新", package?.Latest ?? "—"));
             bool isSubscribed = IsSubscribed(_selectedName);
-            Label subscription = StyledLabel(isSubscribed ? "已订阅" : "未订阅", "bridge-subscription-badge");
-            subscription.EnableInClassList("bridge-subscription-badge--active", isSubscribed);
+            Label subscription = StyledLabel("", "bridge-subscription-badge");
+            SetSubscriptionBadge(subscription, isSubscribed, _subscriptionDependencies.Contains(_selectedName));
             summary.Add(subscription);
             _details.Add(summary);
 
@@ -511,10 +516,18 @@ namespace UpmBridge.Editor
             try
             {
                 string name = _selectedName;
-                _settings.SetSubscribed(name, false);
+                _installed = InstalledPackages.Read();
+                HashSet<string> candidates = InstalledPackages.FindUnsubscriptionCandidates(name, _installed);
+                string[] removed = _settings.RemoveSubscriptions(candidates);
                 _pendingPlan = null;
                 RebuildList();
-                SetStatus($"{name} 已停止跟踪更新。", HelpBoxMessageType.Info);
+
+                string[] dependencies = removed.Where(package => package != name).ToArray();
+                string message = $"{name} 已停止跟踪更新。";
+                if (dependencies.Length > 0)
+                    message += $"同时取消订阅 {string.Join("、", dependencies)}。";
+
+                SetStatus(message, HelpBoxMessageType.Info);
             }
             catch (Exception error)
             {
@@ -648,6 +661,19 @@ namespace UpmBridge.Editor
             var label = new Label(text) { pickingMode = PickingMode.Ignore };
             label.AddToClassList(className);
             return label;
+        }
+
+        private static void SetSubscriptionBadge(Label badge, bool isSubscribed, bool isDependency)
+        {
+            string status = "未订阅";
+            if (isSubscribed)
+                status = "已订阅";
+            else if (isDependency)
+                status = "依赖项";
+
+            badge.text = status;
+            badge.EnableInClassList("bridge-subscription-badge--active", isSubscribed);
+            badge.EnableInClassList("bridge-subscription-badge--dependency", isDependency);
         }
 
         private static Button ActionButton(string text, Action action, bool primary = false)

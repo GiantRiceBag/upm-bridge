@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -58,6 +59,28 @@ namespace UpmBridge.Editor
             }
 
             Save();
+        }
+
+        internal string[] RemoveSubscriptions(ISet<string> candidates)
+        {
+            string[] removed = _subscriptions.Where(candidates.Contains).ToArray();
+            if (removed.Length == 0)
+                return removed;
+
+            List<string> previous = _subscriptions;
+            _subscriptions = previous.Where(name => !candidates.Contains(name)).ToList();
+            try
+            {
+                Save();
+            }
+            catch
+            {
+                _subscriptions = previous;
+                EditorUtility.SetDirty(this);
+                throw;
+            }
+
+            return removed;
         }
 
         private void Save()
